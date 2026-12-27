@@ -10,7 +10,7 @@ permissions:
 
 # One release at a time: each build carries over the last ones from the published site.
 concurrency:
-  group: ${{ github.event_name == 'pull_request' && github.run_id || 'release' }}
+  group: ${{ github.event_name == 'pull_request' && github.run_id || 'publish' }}
   cancel-in-progress: false
 
 jobs:
