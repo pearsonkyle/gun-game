@@ -2,7 +2,8 @@
 // Try it with: GAME_MODE=sdk/gun-game.mjs npm run classic
 export const info = {
   name: 'Gun Game',
-  version: '1.0.0',
+  version: '1.0.1',
+  cover: 'guns',
   // The short one goes under the title, the long one below it. Both take Markdown.
   description: 'Free-for-all deathmatch. Every kill gives you the **next gun**, and a **knife kill** wins.',
   about: `
