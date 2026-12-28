@@ -2,7 +2,7 @@
 // Try it with: GAME_MODE=sdk/gun-game.mjs npm run classic
 export const info = {
   name: 'Gun Game',
-  version: '1.0.2',
+  version: '1.0.3',
   cover: 'guns',
   // The short one goes under the title, the long one below it. Both take Markdown.
   description: 'Free-for-all deathmatch. Every kill gives you the **next gun**, and a **knife kill** wins.',
@@ -36,8 +36,11 @@ const spots = [[-1525,-575,130,345],[1413,2913,131,270],[-2037,2963,32,270],[142
 
 export function createMode(api) {
   const last = ladder.length - 1, seconds = n => Math.round(n * api.tickRate)
+  // Those places are Dust2's. Any other map uses its own spawns.
+  const starts = api.map.spawns.flat(), dust2 = starts.some(([x, y]) => x === -832 && y === -760)
+  const grounds = dust2 ? spots : starts
   const title = code => code === 'knife' ? 'Knife' : api.shop[code].name
-  let level = [], shield = [], notes = [], placed = [], banner = null
+  let level = [], kills = [], used = [], shield = [], notes = [], placed = [], banner = null
 
   const equip = id => api.give(id, ladder[level[id]], {only: true})
   const note = (id, text, color) => { notes[id] = {text, color, until: api.match.frame + seconds(2.5)} }
@@ -46,7 +49,7 @@ export function createMode(api) {
   function place(player) {
     const others = api.match.players.filter(a => a.hp && a.id !== player.id && placed[a.id])
     const room = ([x, y, z]) => Math.min(9999, ...others.map(a => Math.hypot(a.p[0] - x, a.p[1] - y, a.p[2] - z)))
-    const best = spots.map(at => [room(at) + 400 * Math.random(), at]).sort((a, b) => b[0] - a[0])
+    const best = grounds.map(at => [room(at) + 400 * Math.random(), at]).sort((a, b) => b[0] - a[0])
     const [x, y, z, degrees] = best[0][1]
     placed[player.id] = true
     api.place(player.id, {at: [x, y, z + 1], velocity: [0, 0, 0], turn: degrees * Math.PI / 180 - player.yaw})
@@ -58,8 +61,8 @@ export function createMode(api) {
     if (level[id] === last) banner = {text: '{' + id + '} is on the knife', until: api.match.frame + seconds(4)}
   }
 
-  // Highest level first, then most kills.
-  const ranking = () => [...api.match.players].sort((a, b) => level[b.id] - level[a.id] || b.kills - a.kills || a.id - b.id)
+  // Highest level first, then most kills in this match. The game's own count goes on from match to match.
+  const ranking = () => [...api.match.players].sort((a, b) => level[b.id] - level[a.id] || kills[b.id] - kills[a.id] || a.id - b.id)
 
   return {
     customObjective: true,
@@ -68,7 +71,8 @@ export function createMode(api) {
 
     round() {
       level = api.match.players.map(() => 0)
-      shield = []; notes = []; placed = []; banner = null
+      kills = level.map(() => 0)
+      used = []; shield = []; notes = []; placed = []; banner = null
       api.clock(seconds(minutes * 60))
     },
 
@@ -84,6 +88,7 @@ export function createMode(api) {
       if (!level.length) return
       const others = api.match.players.filter(a => a.id !== player.id).map(a => level[a.id]).sort((a, b) => a - b)
       level[player.id] = Math.min(last - 1, others[others.length >> 1] ?? 0)
+      kills[player.id] = 0
       equip(player.id)
     },
 
@@ -98,7 +103,8 @@ export function createMode(api) {
     death({from, to, weapon}) {
       api.after(seconds(respawnSeconds), () => api.respawn(to))
       if (from === to) return
-      const knifed = weapon === 'knife'
+      kills[from]++
+      const knifed = weapon === 'knife', frame = api.match.frame
       if (level[from] === last) {
         if (knifed) api.finish(api.match.players[from].team, '{' + from + '} wins the gun game')
         return
@@ -107,7 +113,9 @@ export function createMode(api) {
         if (level[to]) level[to]--
         note(from, 'You stole a level from {' + to + '}', '#9fe08a')
         note(to, '{' + from + '} stole a level from you', '#ff8a70')
-      } else if (weapon !== ladder[level[from]]) return
+      } else if (weapon === ladder[level[from]]) used[from] = {weapon, frame}
+      // One shell can kill two: the second still counts, though the first already gave the next gun.
+      else if (used[from]?.weapon !== weapon || used[from].frame !== frame) return
       climb(from)
     },
 
